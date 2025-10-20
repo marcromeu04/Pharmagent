@@ -75,6 +75,23 @@ class ChainOfWork:
                 model_used=model_used,
                 code=code,
             )
+    ) -> ChainStep:
+        self.current_step += 1
+
+        step = ChainStep(
+            analysis_id=self.analysis_id,
+            step_number=self.current_step,
+            action=action,
+            input_data=input_data,
+            output_data=output_data,
+            reasoning=reasoning,
+            method_used=method_used,
+            confidence=confidence,
+            references=references or [],
+            execution_time_ms=execution_time_ms,
+            tokens_used=tokens_used,
+            model_used=model_used,
+        )
 
         try:
             self.db.add(step)
