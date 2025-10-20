@@ -10,6 +10,9 @@ except ModuleNotFoundError:  # pragma: no cover
 
 from ..models.analysis import Analysis
 from .chain_of_work import ChainOfWork
+from .checker import Checker
+from .kpu import KPU
+from .worker_builder import WorkerBuilder
 from .execution_engine import ExecutionEngine
 from .reasoning_engine import ReasoningEngine
 
@@ -19,6 +22,9 @@ class AnalysisOrchestrator:
 
     def __init__(self, db_session: Session) -> None:
         self.db = db_session
+        self.worker_builder = WorkerBuilder()
+        self.checker = Checker()
+        self._code_cache: Dict[str, list] = {}
         self.reasoning_engine = ReasoningEngine()
         self.execution_engine = ExecutionEngine()
 
@@ -40,6 +46,55 @@ class AnalysisOrchestrator:
 
         chain = ChainOfWork(analysis_id, self.db)
 
+        input_metadata = getattr(analysis, "input_metadata", {}) or {}
+        worker_config = self.worker_builder.configure_worker(
+            getattr(analysis, "type", "protocol_review"), input_metadata
+        )
+
+        chain.add_step(
+            action="worker_configuration",
+            input_data={"analysis_type": worker_config.analysis_type, "metadata": input_metadata},
+            reasoning="WorkerBuilder generated a deterministic worker configuration",
+            output_data=worker_config.to_dict(),
+            confidence=0.95,
+            method_used="worker_builder",
+        )
+
+        kpu = KPU(worker_config, code_cache=self._code_cache)
+
+        try:
+            context = kpu.execute(
+                {
+                    "protocol_pdf": (getattr(analysis, "input_files", []) or [None])[0],
+                    "protocol_text": input_metadata.get("protocol_text"),
+                    "regulation": input_metadata.get("regulation", "21_CFR_50_25"),
+                    "reviewer_email": input_metadata.get("reviewer_email"),
+                    "ae_report_text": input_metadata.get("ae_report_text"),
+                    "drug_name": input_metadata.get("drug_name"),
+                    "event_date": input_metadata.get("event_date"),
+                },
+                chain,
+            )
+
+            final_result = context.get("final_result", {})
+            evaluation = self.checker.validate_execution(chain.steps, worker_config, final_result)
+
+            chain.add_step(
+                action="checker_validation",
+                input_data={"final_result": final_result},
+                reasoning=evaluation["reasoning"],
+                output_data=evaluation,
+                confidence=evaluation.get("confidence", 0.0),
+                method_used="checker",
+            )
+
+            summary = chain.get_summary()
+            status = "completed" if evaluation.get("recommendation") == "approve" else "pending_human_review"
+
+            try:
+                analysis.results = final_result  # type: ignore[attr-defined]
+                analysis.confidence_score = evaluation.get("confidence")  # type: ignore[attr-defined]
+                analysis.status = status  # type: ignore[attr-defined]
         context: Dict = {
             "files": getattr(analysis, "input_files", []) or [],
             "analysis_type": getattr(analysis, "type", "protocol_review"),
@@ -121,6 +176,7 @@ class AnalysisOrchestrator:
             except Exception:  # pragma: no cover
                 pass
 
+            return {"status": status, "results": final_result, "chain_summary": summary.__dict__}
             return {"status": "completed", "results": final_results, "chain_summary": summary.__dict__}
 
         except Exception:

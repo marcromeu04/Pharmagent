@@ -62,6 +62,7 @@ class ChainStep(TimestampMixin, Base):
     input_data: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
     output_data: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
     reasoning: Mapped[Optional[str]] = mapped_column(String)
+    code: Mapped[Optional[str]] = mapped_column(String)
     method_used: Mapped[Optional[str]] = mapped_column(String(100))
     confidence: Mapped[Optional[float]] = mapped_column(Float)
     references: Mapped[Optional[list[str]]] = mapped_column(JSONB)

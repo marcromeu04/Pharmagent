@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Dict, List, Optional
 
 try:  # pragma: no cover - import guard
@@ -38,6 +39,42 @@ class ChainOfWork:
         execution_time_ms: Optional[int] = None,
         tokens_used: Optional[int] = None,
         model_used: Optional[str] = None,
+        code: Optional[str] = None,
+    ) -> ChainStep:
+        self.current_step += 1
+
+        try:
+            step = ChainStep(
+                analysis_id=self.analysis_id,
+                step_number=self.current_step,
+                action=action,
+                input_data=input_data,
+                output_data=output_data,
+                reasoning=reasoning,
+                method_used=method_used,
+                confidence=confidence,
+                references=references or [],
+                execution_time_ms=execution_time_ms,
+                tokens_used=tokens_used,
+                model_used=model_used,
+                code=code,
+            )
+        except TypeError:
+            step = SimpleNamespace(
+                analysis_id=self.analysis_id,
+                step_number=self.current_step,
+                action=action,
+                input_data=input_data,
+                output_data=output_data,
+                reasoning=reasoning,
+                method_used=method_used,
+                confidence=confidence,
+                references=references or [],
+                execution_time_ms=execution_time_ms,
+                tokens_used=tokens_used,
+                model_used=model_used,
+                code=code,
+            )
     ) -> ChainStep:
         self.current_step += 1
 
@@ -79,6 +116,7 @@ class ChainOfWork:
                 "output_summary": str(s.output_data)[:200] if s.output_data else None,
                 "references": getattr(s, "references", None),
                 "execution_time_ms": getattr(s, "execution_time_ms", None),
+                "code": getattr(s, "code", None),
             }
             for s in self.steps
         ]
